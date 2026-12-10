@@ -1,12 +1,25 @@
 """Tablas propias en aut_agendam (prefijo cga_, idempotente).
 
-Compartida (solo lectura): app_usuarios, el login web de aut_agendamiento y de
-ACTUALIZACION-ESTADOS-AGENDAMIENTO.
+app_usuarios es el login web. En aut_agendam es compartida con aut_agendamiento y
+ACTUALIZACION-ESTADOS-AGENDAMIENTO; en una base propia se crea aquí (vacía: la web pide
+crear el primer administrador). Lo mismo, en SQL, está en db/schema.sql.
 """
 
 from . import db
 
 TABLAS = [
+    """
+    CREATE TABLE IF NOT EXISTS app_usuarios (
+      id             INT AUTO_INCREMENT PRIMARY KEY,
+      usuario        VARCHAR(60)  NOT NULL UNIQUE,
+      nombre         VARCHAR(120) NULL,
+      clave_hash     VARCHAR(255) NOT NULL,
+      rol            VARCHAR(10)  NOT NULL DEFAULT 'consulta' COMMENT 'admin, operador o consulta',
+      activo         TINYINT      NOT NULL DEFAULT 1,
+      ultimo_acceso  DATETIME     NULL,
+      created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
     """
     CREATE TABLE IF NOT EXISTS cga_sesiones_correo (
       id            INT AUTO_INCREMENT PRIMARY KEY,
@@ -102,7 +115,7 @@ TABLAS = [
     CREATE TABLE IF NOT EXISTS cga_alertas (
       id          BIGINT AUTO_INCREMENT PRIMARY KEY,
       fecha       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      tipo        VARCHAR(30)  NOT NULL COMMENT 'login_fallido, sin_sesiones, recuperado, prueba',
+      tipo        VARCHAR(30)  NOT NULL COMMENT 'login_fallido, agendamiento_caido, sin_sesiones, recuperado, prueba',
       clave       VARCHAR(80)  NULL COMMENT 'para no repetir (ej. usuario)',
       asunto      VARCHAR(250) NOT NULL,
       mensaje     TEXT         NULL,
@@ -127,8 +140,6 @@ TABLAS = [
 
 
 def crear_tablas():
-    if not db.one("SHOW TABLES LIKE 'app_usuarios'"):
-        raise RuntimeError("Falta la tabla compartida app_usuarios en aut_agendam (login web).")
     for sql in TABLAS:
         db.execute(sql)
     db.execute("INSERT IGNORE INTO cga_config (id) VALUES (1)")

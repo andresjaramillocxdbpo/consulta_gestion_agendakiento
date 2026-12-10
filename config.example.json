@@ -1,0 +1,11 @@
+{
+  "conexiones": {
+    "base_agendam": {
+      "host": "IP_O_NOMBRE_DEL_SERVIDOR_MYSQL",
+      "port": 3306,
+      "user": "USUARIO",
+      "password": "CLAVE",
+      "database": "NOMBRE_DE_LA_BASE"
+    }
+  }
+}

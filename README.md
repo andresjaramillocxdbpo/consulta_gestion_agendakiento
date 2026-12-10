@@ -18,10 +18,11 @@ Incluye una interfaz web para administrarlo.
 
 Login web con los usuarios de `app_usuarios` (los mismos de aut_agendamiento): `admin` administra; `operador`/`consulta` solo ven.
 
-## Tablas (base `aut_agendam`, prefijo `cga_`, se crean solas)
+## Tablas (prefijo `cga_`, se crean solas al arrancar; también en `db/schema.sql`)
 
 `cga_usuarios`, `cga_sesiones_correo`, `cga_config` (fila única), `cga_api_keys` (solo el sha256),
-`cga_consultas` (log), `cga_alertas`, `cga_auditoria`. Compartida (lectura): `app_usuarios`.
+`cga_consultas` (log), `cga_alertas`, `cga_auditoria`, y `app_usuarios` (login web). En `aut_agendam`,
+`app_usuarios` es la compartida con aut_agendamiento; en una base propia se crea vacía.
 
 ## Regla
 
@@ -80,9 +81,18 @@ python -m venv venv
 venv\Scripts\pip install -r requirements.txt
 ```
 
-En `instance/` (no va al repositorio): `config.json` con la conexión `base_agendam`; `secret.key` (se
-genera sola; cifra claves de usuarios y correos: **si se pierde hay que volver a cargarlas**; al migrar
-de equipo copiar `instance/` completa).
+En `instance/` (no va al repositorio): `config.json` con la conexión `base_agendam` (copiar
+`config.example.json` y llenarlo); `secret.key` (se genera sola; cifra claves de usuarios y correos:
+**si se pierde hay que volver a cargarlas**; al migrar de equipo con la misma base copiar `instance/` completa).
+
+### Con una base de datos propia
+
+1. Crear la base y sus tablas: `mysql -u <usuario> -p <base> < db/schema.sql` (o dejar que la app las
+   cree al arrancar).
+2. `instance/config.json` apuntando a esa base.
+3. Arrancar y entrar a la web: con `app_usuarios` vacía pide crear el primer administrador.
+4. En la web: **Correos** (de dónde se lee el PIN), **Usuarios** (cuentas de moduloagenda), **API keys**
+   (llave para el CRM), **Configuración** (URL pública, alertas, regla).
 
 ```bash
 venv\Scripts\python serve.py            # 0.0.0.0:8052, un solo proceso
