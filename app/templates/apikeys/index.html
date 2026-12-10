@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}API keys{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">API keys</h4>
+    <p class="text-muted small mb-0">Llaves con las que el CRM (u otro sistema) llama a la API. Solo se guarda una huella:
+      <b>la llave completa se ve una sola vez</b>, al crearla. Ver cómo usarla en <a href="{{ url_for('conexion.index') }}">Conexión</a>.</p>
+  </div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-crear">+ Nueva llave</button>
+</div>
+
+{% if nueva %}
+<div class="alert alert-success shadow-sm">
+  <div class="fw-semibold mb-1">Llave "{{ nueva.nombre }}" creada. Cópiala ahora: no se vuelve a mostrar.</div>
+  <div class="input-group">
+    <input class="form-control font-monospace" id="llave-nueva" value="{{ nueva.llave }}" readonly>
+    <button class="btn btn-outline-success" type="button" id="btn-copiar">Copiar</button>
+  </div>
+</div>
+{% endif %}
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover tabla-datos mb-0">
+      <thead><tr><th>Nombre</th><th>Llave</th><th>Estado</th><th>IPs permitidas</th><th>Vence</th><th>Usos</th><th>Último uso</th><th>Creada</th><th class="text-end">Acciones</th></tr></thead>
+      <tbody>
+      {% for k in llaves %}
+        {% set vencida = k.expira and k.expira < hoy %}
+        <tr class="{{ 'opacity-50' if not k.activo }}">
+          <td class="fw-semibold">{{ k.nombre }}</td>
+          <td class="mono">{{ k.prefijo }}…</td>
+          <td>
+            <form method="post" action="{{ url_for('apikeys.cambiar_activo', kid=k.id) }}" class="d-inline"
+                  {% if k.activo %}data-confirm="¿Desactivar la llave {{ k.nombre }}? Quien la use recibirá 401."{% endif %}>
+              <button class="btn btn-sm {{ 'btn-success' if k.activo and not vencida else ('btn-warning' if k.activo else 'btn-outline-secondary') }}">
+                {{ ('Vencida' if vencida else 'Activa') if k.activo else 'Inactiva' }}</button>
+            </form>
+          </td>
+          <td class="mono">{{ k.ips or 'Todas' }}</td>
+          <td>{{ k.expira.strftime('%d/%m/%Y') if k.expira else 'No vence' }}</td>
+          <td>{{ k.usos }}</td>
+          <td>{{ k.ultimo_uso.strftime('%d/%m/%Y %H:%M') if k.ultimo_uso else '—' }}{% if k.ultima_ip %}<span class="sub">{{ k.ultima_ip }}</span>{% endif %}</td>
+          <td>{{ k.created_at.strftime('%d/%m/%Y') }}<span class="sub">{{ k.creado_por or '' }}</span></td>
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-editar"
+                    data-fill='{{ {"id": k.id, "nombre": k.nombre, "ips": k.ips or "", "expira": k.expira.isoformat() if k.expira else ""}|tojson }}'>Editar</button>
+            <form method="post" action="{{ url_for('apikeys.eliminar', kid=k.id) }}" class="d-inline"
+                  data-confirm="¿Eliminar la llave {{ k.nombre }}? Quien la use recibirá 401.">
+              <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="9" class="text-center text-muted py-4">No hay llaves: nadie puede usar la API. Crea una con "Nueva llave".</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% macro campos() %}
+  <div class="mb-3"><label class="form-label">Nombre</label>
+    <input name="nombre" class="form-control" required maxlength="80" placeholder="ej. CRM hogar producción"></div>
+  <div class="mb-3"><label class="form-label">IPs permitidas (opcional)</label>
+    <input name="ips" class="form-control" placeholder="ej. 172.16.64.30, 10.0.0.0/24">
+    <div class="form-text">Separadas por coma; acepta rangos. Vacío = desde cualquier IP.</div></div>
+  <div class="mb-3"><label class="form-label">Vence (opcional)</label>
+    <input type="date" name="expira" class="form-control"></div>
+{% endmacro %}
+
+<div class="modal fade" id="modal-crear" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ url_for('apikeys.crear') }}" autocomplete="off">
+      <div class="modal-header"><h5 class="modal-title">Nueva API key</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">{{ campos() }}</div>
+      <div class="modal-footer"><button class="btn btn-primary">Crear llave</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-editar" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" autocomplete="off" id="form-editar">
+      <div class="modal-header"><h5 class="modal-title">Editar API key</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body"><input type="hidden" name="id">{{ campos() }}</div>
+      <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const form = document.getElementById('form-editar');
+  form.addEventListener('filled', () => { form.action = `{{ url_for('apikeys.index') }}${form.elements.id.value}/editar`; });
+  document.getElementById('btn-copiar')?.addEventListener('click', e => {
+    navigator.clipboard.writeText(document.getElementById('llave-nueva').value);
+    e.target.textContent = 'Copiada ✓';
+  });
+</script>
+{% endblock %}

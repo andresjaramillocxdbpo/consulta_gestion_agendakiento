@@ -1,0 +1,11 @@
+flask>=3.0
+waitress>=3.0
+requests>=2.31
+lxml>=5.0
+python-dotenv>=1.0
+pymysql>=1.1
+cryptography>=42
+msal>=1.35
+
+# solo para desarrollo / pruebas
+pytest>=8.0

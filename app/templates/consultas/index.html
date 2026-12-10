@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Consultas{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Consultas</h4>
+    <p class="text-muted small mb-0">Cada cédula que llegó a la API (o se probó desde la web) y lo que se respondió.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('consultas.exportar', **request.args) }}">Exportar CSV</a>
+</div>
+
+<form class="card shadow-sm mb-3" method="get">
+  <div class="card-body row g-2 align-items-end">
+    <div class="col-6 col-md-2"><label class="form-label small">Desde</label>
+      <input type="date" name="desde" class="form-control form-control-sm" value="{{ f.desde }}"></div>
+    <div class="col-6 col-md-2"><label class="form-label small">Hasta</label>
+      <input type="date" name="hasta" class="form-control form-control-sm" value="{{ f.hasta }}"></div>
+    <div class="col-6 col-md-2"><label class="form-label small">Cédula</label>
+      <input name="cedula" class="form-control form-control-sm" value="{{ request.args.cedula or '' }}"></div>
+    <div class="col-6 col-md-2"><label class="form-label small">Resultado</label>
+      <select name="resultado" class="form-select form-select-sm">
+        <option value="">Todos</option>
+        {% for k, v in RESULTADOS.items() %}<option value="{{ k }}" {{ 'selected' if request.args.resultado == k }}>{{ v }}</option>{% endfor %}
+      </select></div>
+    <div class="col-6 col-md-2"><label class="form-label small">Origen</label>
+      <select name="origen" class="form-select form-select-sm">
+        <option value="">Todos</option>
+        <option value="api" {{ 'selected' if request.args.origen == 'api' }}>API (CRM)</option>
+        <option value="panel" {{ 'selected' if request.args.origen == 'panel' }}>Prueba web</option>
+      </select></div>
+    <div class="col-6 col-md-2"><button class="btn btn-sm btn-primary w-100">Filtrar</button></div>
+  </div>
+</form>
+
+<div class="card shadow-sm">
+  <div class="contenedor-tabla">
+    <table class="table table-sm tabla-datos mb-0">
+      <thead><tr><th>Fecha</th><th>Cédula</th><th>Resultado</th><th>Escal.</th><th>Días últ.</th><th>Motivo / error</th>
+        <th>Tiempo</th><th>Usuario agenda</th><th>Llave / origen</th><th>IP</th></tr></thead>
+      <tbody>
+      {% for c in filas %}
+        <tr>
+          <td class="text-nowrap">{{ c.fecha.strftime('%d/%m/%Y %H:%M:%S') }}</td>
+          <td class="mono">{{ c.cedula }}</td>
+          <td>{% if c.http_status != 200 %}<span class="estado estado-warning">Error {{ c.http_status }}</span>
+              {% elif c.puede_crear_venta %}<span class="estado estado-success">Puede crear</span>
+              {% else %}<span class="estado estado-danger">No puede</span>{% endif %}
+              {% if c.detalle %}<span class="sub">con detalle</span>{% endif %}</td>
+          <td>{{ c.total if c.total is not none else '—' }}</td>
+          <td>{{ c.dias_desde_ultimo if c.dias_desde_ultimo is not none else '—' }}</td>
+          <td class="motivo">{{ c.motivo or '' }}{% if c.error %}<span class="sub text-danger">{{ c.error }}</span>{% endif %}</td>
+          <td class="text-nowrap">{{ 'caché' if c.desde_cache else ((c.duracion_ms or 0) / 1000)|round(1) ~ ' s' }}</td>
+          <td class="mono">{{ c.usuario_agenda or '—' }}</td>
+          <td class="small">{{ c.llave or ('Prueba web' if c.origen == 'panel' else c.origen) }}</td>
+          <td class="mono">{{ c.ip or '' }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="10" class="text-center text-muted py-4">No hay consultas con esos filtros.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ ui.paginacion(p, url_con) }}
+</div>
+{% endblock %}

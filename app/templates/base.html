@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if usuario_actual %}<meta name="csrf-token" content="{{ csrf_token() }}">{% endif %}
+  <title>{% block title %}Panel{% endblock %} · Consulta gestión agendamiento</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    .table-sm td, .table-sm th { vertical-align: middle; }
+    .text-truncate-250 { max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .text-truncate-200 { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Encabezado de página (título + botones): pasa a dos líneas si no cabe */
+    main > .d-flex.justify-content-between { flex-wrap: wrap; gap: .75rem; }
+    pre.log { max-height: 320px; overflow: auto; font-size: .8rem; background: #111; color: #ddd; padding: .75rem; border-radius: .375rem; }
+    textarea.json { font-family: var(--bs-font-monospace); font-size: .85rem; }
+    .barra { height: .6rem; background: var(--bs-primary); border-radius: .3rem; min-width: 2px; }
+
+    /* Barra superior: nada se parte en varias líneas */
+    .navbar .nav-link, .navbar-brand, .navbar .badge { white-space: nowrap; }
+    .navbar-brand small { font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; }
+    .marca { display: inline-grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: .5rem;
+             background: var(--bs-primary); font-weight: 700; font-size: .9rem; }
+    .navbar-dark .nav-link.active { color: #fff; box-shadow: inset 0 -2px 0 var(--bs-primary); }
+    .usuario-nombre { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; display: inline-block; vertical-align: bottom; }
+    @media (max-width: 991.98px) {
+      .navbar .navbar-nav { padding-top: .5rem; }
+      .navbar-dark .nav-link.active { box-shadow: inset 3px 0 0 var(--bs-primary); padding-left: .6rem; }
+      .navbar .dropdown-menu { border: 0; }
+    }
+
+    /* Estados del CRM como etiquetas de color (macro estado() en _ui.html) */
+    .estado { display: inline-block; padding: .2rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 600;
+              white-space: nowrap; border: 1px solid transparent; }
+    .estado-success { color: var(--bs-success-text-emphasis); background: var(--bs-success-bg-subtle); border-color: var(--bs-success-border-subtle); }
+    .estado-danger { color: var(--bs-danger-text-emphasis); background: var(--bs-danger-bg-subtle); border-color: var(--bs-danger-border-subtle); }
+    .estado-primary { color: var(--bs-primary-text-emphasis); background: var(--bs-primary-bg-subtle); border-color: var(--bs-primary-border-subtle); }
+    .estado-warning { color: var(--bs-warning-text-emphasis); background: var(--bs-warning-bg-subtle); border-color: var(--bs-warning-border-subtle); }
+    .estado-info { color: var(--bs-info-text-emphasis); background: var(--bs-info-bg-subtle); border-color: var(--bs-info-border-subtle); }
+    .estado-dark { color: var(--bs-dark-text-emphasis); background: var(--bs-dark-bg-subtle); border-color: var(--bs-dark-border-subtle); }
+    .estado-secondary { color: var(--bs-secondary-text-emphasis); background: var(--bs-secondary-bg-subtle); border-color: var(--bs-secondary-border-subtle); }
+    pre.json { max-height: 480px; overflow: auto; font-size: .8rem; background: #f6f8fa; padding: .75rem; border-radius: .375rem; border: 1px solid var(--bs-border-color); }
+    .kpi { font-size: 1.6rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .kpi-label { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color); }
+    .punto { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; }
+    .flecha { color: var(--bs-secondary-color); margin: 0 .25rem; }
+
+    /* Tablas de datos (Resultados, Ventas del día) */
+    .tabla-datos { font-size: .82rem; }
+    .tabla-datos thead th { position: sticky; top: 0; z-index: 2; background: var(--bs-tertiary-bg);
+      font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color);
+      font-weight: 600; padding-top: .6rem; padding-bottom: .6rem; }
+    .tabla-datos td { padding-top: .55rem; padding-bottom: .55rem; }
+    .tabla-datos tbody tr:nth-child(even) { --bs-table-bg: rgba(0, 0, 0, .015); }
+    .tabla-datos .sub { display: block; font-size: .72rem; color: var(--bs-secondary-color); }
+    .tabla-datos .mono { font-family: var(--bs-font-monospace); font-size: .78rem; }
+    .tabla-datos .motivo { min-width: 200px; max-width: 320px; white-space: normal; line-height: 1.3; }
+    .contenedor-tabla { max-height: 70vh; overflow: auto; }
+
+    /* Chips de resumen que filtran al hacer clic */
+    .chip { text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .7rem;
+            border-radius: 999px; border: 1px solid var(--bs-border-color); background: var(--bs-body-bg);
+            color: var(--bs-body-color); font-size: .8rem; }
+    .chip:hover { border-color: var(--bs-primary); }
+    .chip.activo { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
+    .chip b { font-variant-numeric: tabular-nums; }
+
+    /* Contenido: tablas que no caben se desplazan de lado en vez de romper la página */
+    .tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    td .btn, td .badge, th { white-space: nowrap; }
+    @media (max-width: 575.98px) {
+      main.container { padding-left: .75rem; padding-right: .75rem; }
+      h1, .h1 { font-size: 1.5rem; } h2, .h2 { font-size: 1.3rem; }
+    }
+  </style>
+</head>
+<body class="bg-light">
+  {% set es_admin = usuario_actual and usuario_actual.rol == 'admin' %}
+  {% set nav = [
+    ('panel.index', 'Panel'),
+    ('consultas.index', 'Consultas'),
+    ('conexion.index', 'Conexión'),
+  ] %}
+  {% set nav_config = [
+    ('configuracion.index', 'Configuración', 'Horario, regla, alertas'),
+    ('apikeys.index', 'API keys', 'Llaves para el CRM'),
+    ('usuarios.index', 'Usuarios', 'Cuentas de moduloagenda'),
+    ('correos.index', 'Correos', 'PIN y cuenta de alertas'),
+  ] %}
+  {% set en_config = request.endpoint in nav_config | map(attribute=0) | list %}
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm">
+    <div class="container-xl">
+      <a class="navbar-brand d-flex align-items-center gap-2" href="{{ url_for('index') }}">
+        <span class="marca">CG</span>
+        <span class="lh-1">Consulta gestión<small class="d-block text-white-50 fw-normal">API Agendamiento</small></span>
+      </a>
+      {% if usuario_actual %}
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"
+              aria-controls="nav" aria-expanded="false" aria-label="Menú">
+        <span class="navbar-toggler-icon"></span></button>
+      <div class="collapse navbar-collapse" id="nav">
+        <ul class="navbar-nav me-auto">
+          {% for ep, label in nav %}
+          <li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == ep }}"
+              {% if request.endpoint == ep %}aria-current="page"{% endif %} href="{{ url_for(ep) }}">{{ label }}</a></li>
+          {% endfor %}
+          {% if es_admin %}
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle {{ 'active' if en_config }}" href="#" role="button"
+               data-bs-toggle="dropdown" aria-expanded="false">Administración</a>
+            <ul class="dropdown-menu dropdown-menu-dark shadow">
+              {% for ep, label, ayuda in nav_config %}
+              <li><a class="dropdown-item {{ 'active' if request.endpoint == ep }}" href="{{ url_for(ep) }}">
+                {{ label }}<small class="d-block opacity-50">{{ ayuda }}</small></a></li>
+              {% endfor %}
+            </ul>
+          </li>
+          {% endif %}
+        </ul>
+        <div class="d-flex flex-wrap align-items-center gap-2 py-2 py-lg-0">
+          <a href="{{ url_for('panel.index') }}" class="badge text-decoration-none text-bg-{{ 'success' if sesiones_activas else 'danger' }}"
+             title="Usuarios de agendamiento con sesión abierta">Sesiones {{ sesiones_activas }}/{{ sesiones_total }}</a>
+          {% if agenda_caida %}
+          <a href="{{ url_for('panel.index') }}" class="badge rounded-pill text-decoration-none text-bg-danger"
+             title="moduloagenda no responde: la API está respondiendo que no se puede crear la venta">Agendamiento caído</a>
+          {% endif %}
+          <div class="dropdown">
+            <a class="nav-link text-light dropdown-toggle d-flex align-items-center gap-1" href="#" role="button"
+               data-bs-toggle="dropdown" aria-expanded="false" title="{{ usuario_actual.nombre }}">
+              <span class="usuario-nombre">{{ usuario_actual.nombre }}</span></a>
+            <ul class="dropdown-menu dropdown-menu-end shadow">
+              <li><h6 class="dropdown-header">{{ usuario_actual.nombre }}<br>
+                <span class="badge text-bg-secondary mt-1">{{ ROLES[usuario_actual.rol] }}</span></h6></li>
+              <li><a class="dropdown-item" href="{{ url_for('auth.mi_cuenta') }}">Mi cuenta</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><form method="post" action="{{ url_for('auth.logout') }}">
+                <button class="dropdown-item text-danger">Salir</button></form></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </nav>
+  <main class="container pb-5">
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in msgs %}
+      <div class="alert alert-{{ cat }} alert-dismissible fade show">{{ msg }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

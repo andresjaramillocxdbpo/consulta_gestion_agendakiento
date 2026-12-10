@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Conexión{% endblock %}
+{% set es_admin = usuario_actual and usuario_actual.rol == 'admin' %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Conexión a la API</h4>
+    <p class="text-muted small mb-0">Lo que necesita el equipo del CRM para consultar una cédula.</p>
+  </div>
+</div>
+
+{% if sin_url %}
+<div class="alert alert-warning small">La URL de abajo es con la que tú entraste. Configura la URL con la que el CRM llega a este servidor en
+  {% if es_admin %}<a href="{{ url_for('configuracion.index') }}">Configuración</a>{% else %}Configuración{% endif %}.</div>
+{% endif %}
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <div class="card shadow-sm mb-3">
+      <div class="card-header bg-body fw-semibold">1. Endpoint y autenticación</div>
+      <div class="card-body small">
+        <table class="table table-sm mb-3">
+          <tr><th class="w-25">URL</th><td class="font-monospace">{{ base }}/api/validar</td></tr>
+          <tr><th>Método</th><td><code>POST</code> con JSON <code>{"cedula": "..."}</code>, o <code>GET ?cedula=...</code></td></tr>
+          <tr><th>Autenticación</th><td>Header <code>X-API-Key: &lt;llave&gt;</code> o <code>Authorization: Bearer &lt;llave&gt;</code>.
+            Las llaves se crean en {% if es_admin %}<a href="{{ url_for('apikeys.index') }}">API keys</a>{% else %}API keys (admin){% endif %}.</td></tr>
+          <tr><th>Parámetros</th><td><code>cedula</code> (obligatorio, 4 a 15 letras o números; se ignoran puntos, guiones y espacios)<br>
+            <code>detalle</code> (opcional, <code>true</code>/<code>1</code>): agrega el detalle de cada escalamiento (más lento).</td></tr>
+          <tr><th>Tiempo</th><td>Normalmente 4 a 7 s (lo que tarda moduloagenda). Use un timeout de <b>al menos 60 s</b>:
+            si la sesión se cayó, la API reabre sesión con PIN antes de responder. Repetir la misma cédula dentro de
+            {{ cfg.cache_segundos }} s responde de caché.</td></tr>
+          <tr><th>Estado del servicio</th><td><code>GET {{ base }}/salud</code> (sin llave)</td></tr>
+        </table>
+
+        <div class="fw-semibold mb-1">Regla vigente</div>
+        <p class="mb-0">No se puede crear la venta si la cédula tiene un escalamiento de cartera de
+          <b>{{ cfg.dias_minimos }} días o menos</b> (según FECHA) cuya OBSERVACION no diga
+          {% if cfg.palabras_clave %}<b>{{ cfg.palabras_clave }}</b>{% else %}ninguna palabra clave (no hay configuradas: todo escalamiento reciente bloquea){% endif %}.</p>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+      <div class="card-header bg-body fw-semibold">2. Respuesta</div>
+      <div class="card-body small">
+        <table class="table table-sm">
+          <thead><tr><th>HTTP</th><th>Significado</th><th>Qué hacer en el CRM</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge text-bg-success">200</span></td><td>Consulta hecha</td><td>Usar <code>puede_crear_venta</code> (true/false) y mostrar <code>motivo</code>.</td></tr>
+            <tr><td><span class="badge text-bg-secondary">400</span></td><td>Cédula inválida</td><td>Corregir el dato.</td></tr>
+            <tr><td><span class="badge text-bg-secondary">401</span></td><td>Llave ausente, inválida, vencida o IP no permitida</td><td>Revisar la configuración.</td></tr>
+            <tr><td><span class="badge text-bg-warning">502</span> <span class="badge text-bg-warning">503</span></td><td>Agendamiento caído, sin sesión o error al consultar</td>
+              <td><code>puede_crear_venta</code> viene <code>false</code> y <code>validado</code> <code>false</code>: <b>no crear la venta</b>; mostrar <code>motivo</code> y reintentar en unos minutos.</td></tr>
+            <tr><td colspan="3" class="text-muted">En cualquier respuesta que no sea 200, o si el CRM no recibe respuesta (timeout), <b>no se debe crear la venta</b>.</td></tr>
+          </tbody>
+        </table>
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Campo</th><th>Descripción</th></tr></thead>
+          <tbody>
+            <tr><td><code>puede_crear_venta</code></td><td><code>true</code> / <code>false</code>. Siempre <code>false</code> si no se pudo consultar.</td></tr>
+            <tr><td><code>validado</code></td><td><code>true</code> si se consultó agendamiento; <code>false</code> si el resultado es por error (agendamiento caído, sin sesión...)</td></tr>
+            <tr><td><code>motivo</code></td><td>Texto para mostrar al asesor</td></tr>
+            <tr><td><code>fecha_habilitacion</code></td><td>Desde qué fecha se podrá crear (si hoy no se puede)</td></tr>
+            <tr><td><code>dias_desde_ultimo</code>, <code>fecha_ultimo_escalamiento</code></td><td>Último escalamiento de la cédula</td></tr>
+            <tr><td><code>total_escalamientos</code>, <code>escalamientos[]</code></td><td>Lista (más reciente primero): consecutivo, nombre, servicio, fecha, fecha_ingreso, caso_asignado, estado, dias, reciente,
+              observacion (solo los recientes), palabra_clave, bloquea[, detalle]</td></tr>
+            <tr><td><code>error</code>, <code>detalle_error</code></td><td>Solo cuando hay error</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header bg-body">
+        <ul class="nav nav-tabs card-header-tabs" role="tablist">
+          {% for id, nombre in [('curl', 'cURL'), ('php', 'PHP'), ('js', 'JavaScript'), ('py', 'Python')] %}
+          <li class="nav-item"><button class="nav-link {{ 'active' if loop.first }}" data-bs-toggle="tab" data-bs-target="#ej-{{ id }}" type="button">{{ nombre }}</button></li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div class="card-body tab-content">
+<div class="tab-pane fade show active" id="ej-curl"><pre class="json mb-0">curl -X POST "{{ base }}/api/validar" \
+  -H "X-API-Key: TU_LLAVE" \
+  -H "Content-Type: application/json" \
+  -d '{"cedula": "1234567890"}'</pre></div>
+<div class="tab-pane fade" id="ej-php"><pre class="json mb-0">$ch = curl_init("{{ base }}/api/validar");
+curl_setopt_array($ch, [
+    CURLOPT_POST           =&gt; true,
+    CURLOPT_RETURNTRANSFER =&gt; true,
+    CURLOPT_TIMEOUT        =&gt; 90,
+    CURLOPT_HTTPHEADER     =&gt; ["X-API-Key: TU_LLAVE", "Content-Type: application/json"],
+    CURLOPT_POSTFIELDS     =&gt; json_encode(["cedula" =&gt; $cedula]),
+]);
+$respuesta = json_decode(curl_exec($ch), true);
+$http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+
+if ($http === 200) {
+    $puede = $respuesta["puede_crear_venta"];   // true / false
+    $motivo = $respuesta["motivo"];
+} else {
+    $puede = false;   // 401/502/503 o sin respuesta: no crear la venta
+    $motivo = $respuesta["motivo"] ?? "No se pudo validar la cédula en agendamiento.";
+}</pre></div>
+<div class="tab-pane fade" id="ej-js"><pre class="json mb-0">// Desde el backend del CRM (no exponer la llave en el navegador)
+const r = await fetch("{{ base }}/api/validar", {
+  method: "POST",
+  headers: { "X-API-Key": process.env.CGA_API_KEY, "Content-Type": "application/json" },
+  body: JSON.stringify({ cedula: "1234567890" }),
+  signal: AbortSignal.timeout(90000),
+});
+const datos = await r.json();
+const puede = r.ok && datos.puede_crear_venta === true;   // cualquier error = no crear la venta
+console.log(puede, datos.motivo);</pre></div>
+<div class="tab-pane fade" id="ej-py"><pre class="json mb-0">import requests
+
+r = requests.post("{{ base }}/api/validar", json={"cedula": "1234567890"},
+                  headers={"X-API-Key": "TU_LLAVE"}, timeout=90)
+datos = r.json()
+puede = r.status_code == 200 and datos.get("puede_crear_venta") is True   # cualquier error = no crear
+print(puede, datos.get("motivo"))</pre></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="card shadow-sm position-sticky" style="top: 1rem">
+      <div class="card-header bg-body fw-semibold">Probar una cédula</div>
+      <div class="card-body">
+        {% if es_admin %}
+        <form id="form-probar" class="row g-2 align-items-end mb-3">
+          <div class="col"><label class="form-label small">Cédula</label><input name="cedula" class="form-control" required></div>
+          <div class="col-auto"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="detalle" id="det">
+            <label class="form-check-label small" for="det">Con detalle</label></div></div>
+          <div class="col-auto"><button class="btn btn-primary">Consultar</button></div>
+        </form>
+        <div id="resultado-resumen"></div>
+        <pre class="json d-none" id="resultado"></pre>
+        <p class="small text-muted mb-0">Usa la misma lógica que la API (sin llave) y queda en Consultas como "Prueba web".</p>
+        {% else %}
+        <p class="text-muted small mb-0">Solo los administradores pueden probar desde aquí.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const formP = document.getElementById('form-probar');
+  formP?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = document.getElementById('resultado'), resumen = document.getElementById('resultado-resumen');
+    res.classList.add('d-none');
+    resumen.innerHTML = spinner('Consultando agendamiento...');
+    const d = await api('{{ url_for("conexion.probar") }}', {method: 'POST',
+      json: {cedula: formP.elements.cedula.value, detalle: formP.elements.detalle.checked}});
+    const r = d.respuesta || d;
+    const clase = r.puede_crear_venta === true ? 'success' : (r.validado === false ? 'warning' : 'danger');
+    const titulo = r.puede_crear_venta === true ? 'Puede crear la venta'
+      : (r.validado === false ? `No puede crear la venta: no se pudo validar (${d.status || 'error'})` : 'No puede crear la venta');
+    resumen.innerHTML = `<div class="alert alert-${clase} py-2"><b>${titulo}</b><br><span class="small">${esc(r.motivo || r.error || '')}</span>
+      ${r.duracion_ms !== undefined ? `<span class="small text-muted d-block">${(r.duracion_ms / 1000).toFixed(1)} s${r.desde_cache ? ' (caché)' : ''}</span>` : ''}</div>`;
+    res.textContent = JSON.stringify(r, null, 2);
+    res.classList.remove('d-none');
+  });
+</script>
+{% endblock %}

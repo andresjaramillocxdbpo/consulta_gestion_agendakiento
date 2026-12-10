@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Panel{% endblock %}
+{% set es_admin = usuario_actual and usuario_actual.rol == 'admin' %}
+{% set COLOR = {'activa': 'success', 'sin_sesion': 'secondary', 'error': 'danger', 'agenda_caida': 'warning'} %}
+{% set TEXTO = {'activa': 'Sesión activa', 'sin_sesion': 'Sin sesión', 'error': 'Error de login', 'agenda_caida': 'Agendamiento no responde'} %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Panel</h4>
+    <p class="text-muted small mb-0">
+      Las sesiones se mantienen abiertas todo el tiempo y se reabren solas si se caen.
+      {% if not mantenimiento %}<span class="text-danger fw-semibold">El hilo de mantenimiento no está corriendo.</span>{% endif %}
+    </p>
+  </div>
+  <a href="{{ url_for('conexion.index') }}" class="btn btn-outline-primary">Probar una cédula</a>
+</div>
+
+{% if agenda.caido %}
+<div class="alert alert-danger">
+  <b>Agendamiento no responde desde {{ agenda.desde }}.</b> Mientras siga así, la API responde que
+  <b>no se puede crear la venta</b> (no puede validar la cédula). Se reintenta solo cada pocos segundos.
+  {% if agenda.error %}<div class="small mt-1 text-break">{{ agenda.error }}</div>{% endif %}
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  {% set kpis = [
+    ('Consultas hoy', hoy.total or 0, ''),
+    ('Puede crear', hoy.si or 0, 'text-success'),
+    ('No puede', hoy.no or 0, 'text-danger'),
+    ('Errores', hoy.errores or 0, 'text-warning' if hoy.errores else ''),
+    ('Tiempo promedio', ((hoy.ms_prom or 0) / 1000)|round(1) ~ ' s', ''),
+    ('Desde caché', hoy.cache or 0, ''),
+  ] %}
+  {% for label, valor, clase in kpis %}
+  <div class="col-6 col-md-4 col-xl-2">
+    <div class="card shadow-sm h-100"><div class="card-body py-3">
+      <div class="kpi-label">{{ label }}</div><div class="kpi {{ clase }}">{{ valor }}</div>
+    </div></div>
+  </div>
+  {% endfor %}
+</div>
+
+<h6 class="text-uppercase text-muted small fw-semibold">Usuarios de agendamiento
+  <span class="text-body-secondary fw-normal text-none ms-2">{{ carga.en_curso }} consultas en curso · {{ carga.en_cola }} en cola ·
+    capacidad {{ carga.capacidad }} a la vez</span></h6>
+<div class="row g-3 mb-4" id="sesiones">
+  {% for s in sesiones %}
+  <div class="col-md-6 col-xl-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-semibold"><span class="punto bg-{{ COLOR.get(s.estado, 'secondary') }} me-1"></span>{{ s.usuario }}</span>
+          <span class="badge text-bg-{{ COLOR.get(s.estado, 'secondary') }}">{{ TEXTO.get(s.estado, s.estado) }}</span>
+        </div>
+        <dl class="row small mb-0">
+          <dt class="col-6 fw-normal text-muted">Último login</dt><dd class="col-6">{{ s.ultimo_login or '—' }}</dd>
+          <dt class="col-6 fw-normal text-muted">Última verificación</dt><dd class="col-6">{{ s.ultima_verificacion or '—' }}</dd>
+          <dt class="col-6 fw-normal text-muted">Consultas (desde arranque)</dt><dd class="col-6">{{ s.consultas }} · {{ s.en_curso }}/{{ s.cupos }} en curso</dd>
+          {% if s.ultimo_error %}<dt class="col-12 fw-normal text-danger mt-1">{{ s.ultimo_error }}</dt>{% endif %}
+          {% if s.reintento_en_s %}<dt class="col-12 fw-normal text-muted">Reintenta login en {{ (s.reintento_en_s / 60)|round(0, 'ceil')|int }} min</dt>{% endif %}
+        </dl>
+      </div>
+      {% if es_admin %}
+      <div class="card-footer bg-body">
+        <button class="btn btn-sm btn-outline-primary btn-reconectar" data-id="{{ s.id }}" data-usuario="{{ s.usuario }}">Reconectar ahora</button>
+        <span class="msg small ms-2"></span>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="col-12"><div class="alert alert-warning mb-0">No hay usuarios de agendamiento activos: la API responderá que no se puede crear la venta (503).
+    {% if es_admin %}<a href="{{ url_for('usuarios.index') }}">Agregar usuario</a>.{% endif %}</div></div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card shadow-sm">
+      <div class="card-header bg-body d-flex justify-content-between">
+        <span class="fw-semibold">Últimas consultas</span><a href="{{ url_for('consultas.index') }}" class="small">Ver todas</a></div>
+      <div class="contenedor-tabla">
+        <table class="table table-sm tabla-datos mb-0">
+          <thead><tr><th>Hora</th><th>Cédula</th><th>Resultado</th><th>Motivo</th><th>Tiempo</th><th>Origen</th></tr></thead>
+          <tbody>
+          {% for c in ultimas %}
+            <tr>
+              <td class="text-nowrap">{{ c.fecha.strftime('%d/%m %H:%M:%S') }}</td>
+              <td class="mono">{{ c.cedula }}</td>
+              <td>{% if c.http_status != 200 %}<span class="estado estado-warning">Error {{ c.http_status }}</span>
+                  {% elif c.puede_crear_venta %}<span class="estado estado-success">Puede crear</span>
+                  {% else %}<span class="estado estado-danger">No puede</span>{% endif %}</td>
+              <td class="motivo small">{{ c.motivo or c.error or '' }}</td>
+              <td class="text-nowrap">{{ 'caché' if c.desde_cache else ((c.duracion_ms or 0) / 1000)|round(1) ~ ' s' }}</td>
+              <td class="small">{{ c.llave or c.origen }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6" class="text-center text-muted py-4">Aún no hay consultas.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-4">
+    <div class="card shadow-sm">
+      <div class="card-header bg-body fw-semibold">Últimas alertas</div>
+      <ul class="list-group list-group-flush small">
+        {% for a in alertas %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between"><span class="fw-semibold">{{ a.asunto|replace('[Agendamiento API] ', '') }}</span>
+            <span class="text-muted text-nowrap ms-2">{{ a.fecha.strftime('%d/%m %H:%M') }}</span></div>
+          <div class="text-muted">{{ a.mensaje }}</div>
+          {% if a.error_envio %}<div class="text-danger">No enviada: {{ a.error_envio }}</div>{% endif %}
+        </li>
+        {% else %}
+        <li class="list-group-item text-muted">Sin alertas.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll('.btn-reconectar').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm(`Se hará un login nuevo con ${btn.dataset.usuario}: moduloagenda enviará un PIN al correo. ¿Continuar?`)) return;
+    const msg = btn.parentElement.querySelector('.msg');
+    btn.disabled = true;
+    msg.innerHTML = spinner('Esperando el PIN (hasta 3 min)...');
+    const d = await api(`{{ url_for('panel.index') }}usuario/${btn.dataset.id}/reconectar`, {method: 'POST'});
+    msg.innerHTML = d.ok ? '<span class="text-success">✓ Sesión abierta</span>' : `<span class="text-danger">${esc(d.error)}</span>`;
+    setTimeout(() => location.reload(), 1500);
+  }));
+  // Refresca el panel cada minuto
+  setTimeout(() => location.reload(), 60000);
+</script>
+{% endblock %}
