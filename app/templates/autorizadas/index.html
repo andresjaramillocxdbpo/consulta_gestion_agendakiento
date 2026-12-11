@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Cédulas autorizadas{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Cédulas autorizadas</h4>
+    <p class="text-muted small mb-0">Estas cédulas <b>sí pueden crear la venta</b> aunque la regla diga que no (por ejemplo, el escalamiento
+      no dice CXD por error de quien lo subió). Igual se consulta agendamiento: si está caído, la respuesta sigue siendo no.</p>
+  </div>
+  <button class="btn btn-primary text-nowrap" data-bs-toggle="modal" data-bs-target="#modal-crear">+ Autorizar cédula</button>
+</div>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-auto"><input name="q" class="form-control form-control-sm" placeholder="Buscar cédula" value="{{ q }}"></div>
+  <div class="col-auto"><button class="btn btn-sm btn-outline-secondary">Buscar</button>
+    {% if q %}<a href="{{ url_for('autorizadas.index') }}" class="btn btn-sm btn-link">Ver todas</a>{% endif %}</div>
+</form>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover tabla-datos mb-0">
+      <thead><tr><th>Cédula</th><th>Motivo</th><th>Estado</th><th>Vence</th><th>Usos</th><th>Último uso</th><th>Autorizó</th><th class="text-end">Acciones</th></tr></thead>
+      <tbody>
+      {% for a in filas %}
+        {% set vencida = a.expira and a.expira < hoy %}
+        <tr class="{{ 'opacity-50' if not a.activo }}">
+          <td class="mono fw-semibold">{{ a.cedula }}</td>
+          <td class="motivo small">{{ a.motivo }}</td>
+          <td>
+            <form method="post" action="{{ url_for('autorizadas.cambiar_activo', aid=a.id) }}" class="d-inline"
+                  {% if a.activo %}data-confirm="¿Desactivar la autorización de {{ a.cedula }}? Volverá a depender de la regla."{% endif %}>
+              <button class="btn btn-sm {{ 'btn-success' if a.activo and not vencida else ('btn-warning' if a.activo else 'btn-outline-secondary') }}">
+                {{ ('Vencida' if vencida else 'Activa') if a.activo else 'Inactiva' }}</button>
+            </form>
+          </td>
+          <td class="text-nowrap">{{ a.expira.strftime('%d/%m/%Y') if a.expira else 'No vence' }}</td>
+          <td>{{ a.usos }}</td>
+          <td class="text-nowrap">{{ a.ultimo_uso.strftime('%d/%m/%Y %H:%M') if a.ultimo_uso else '—' }}</td>
+          <td class="text-nowrap">{{ a.autorizado_por or '' }}<span class="sub">{{ a.created_at.strftime('%d/%m/%Y %H:%M') }}</span></td>
+          <td class="text-end text-nowrap">
+            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modal-editar"
+                    data-fill='{{ {"id": a.id, "cedula": a.cedula, "motivo": a.motivo, "expira": a.expira.isoformat() if a.expira else ""}|tojson }}'>Editar</button>
+            <form method="post" action="{{ url_for('autorizadas.eliminar', aid=a.id) }}" class="d-inline"
+                  data-confirm="¿Quitar la autorización de {{ a.cedula }}?">
+              <button class="btn btn-sm btn-outline-danger">Eliminar</button>
+            </form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="text-center text-muted py-4">{{ 'Sin resultados.' if q else 'No hay cédulas autorizadas.' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% macro campos() %}
+  <div class="mb-3"><label class="form-label">Cédula</label>
+    <input name="cedula" class="form-control" required maxlength="20" placeholder="sin puntos"></div>
+  <div class="mb-3"><label class="form-label">Motivo</label>
+    <textarea name="motivo" class="form-control" rows="3" required maxlength="500"
+              placeholder="ej. Escalamiento 2395958 subido por CXD sin la marca en OBSERVACION"></textarea>
+    <div class="form-text">Le llega al CRM como motivo de la respuesta.</div></div>
+  <div class="mb-3"><label class="form-label">Vence (opcional)</label>
+    <input type="date" name="expira" class="form-control">
+    <div class="form-text">Recomendado: pasados los días de la regla ya no hace falta la autorización.</div></div>
+{% endmacro %}
+
+<div class="modal fade" id="modal-crear" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ url_for('autorizadas.crear') }}" autocomplete="off">
+      <div class="modal-header"><h5 class="modal-title">Autorizar cédula</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">{{ campos() }}</div>
+      <div class="modal-footer"><button class="btn btn-primary">Autorizar</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="modal-editar" tabindex="-1">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" autocomplete="off" id="form-editar">
+      <div class="modal-header"><h5 class="modal-title">Editar autorización</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body"><input type="hidden" name="id">{{ campos() }}</div>
+      <div class="modal-footer"><button class="btn btn-primary">Guardar</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const form = document.getElementById('form-editar');
+  form.addEventListener('filled', () => { form.action = `{{ url_for('autorizadas.index') }}${form.elements.id.value}/editar`; });
+</script>
+{% endblock %}

@@ -68,8 +68,10 @@ def create_app(config_class=Config, iniciar_pool: bool | None = None):
 
     auth.init_app(app)
     app.register_blueprint(api.bp)
-    from .views import apikeys as v_apikeys, conexion, configuracion, consultas, correos, panel, usuarios
-    for bp in (panel.bp, consultas.bp, conexion.bp, configuracion.bp, v_apikeys.bp, usuarios.bp, correos.bp):
+    from .views import (apikeys as v_apikeys, autorizadas, conexion, configuracion, consultas, correos,
+                        notificaciones as v_notificaciones, panel, usuarios)
+    for bp in (panel.bp, consultas.bp, conexion.bp, configuracion.bp, autorizadas.bp, v_notificaciones.bp,
+               v_apikeys.bp, usuarios.bp, correos.bp):
         app.register_blueprint(bp)
 
     @app.context_processor

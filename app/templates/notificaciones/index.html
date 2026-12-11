@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}Notificaciones{% endblock %}
+
+{% macro destinatarios(cuenta, para, cc, cco) %}
+  <div class="mb-3"><label class="form-label">Cuenta que envía</label>
+    <select name="{{ cuenta }}" class="form-select">
+      <option value="">— Elegir —</option>
+      {% for s in outlook %}
+      <option value="{{ s.id }}" {{ 'selected' if s.id == cfg[cuenta] }}>{{ s.nombre }} · {{ s.correo or 'sin sesión' }} ({{ s.status }})</option>
+      {% endfor %}
+    </select></div>
+  <div class="mb-2"><label class="form-label">Para</label>
+    <textarea name="{{ para }}" class="form-control" rows="2" placeholder="correo1@..., correo2@...">{{ cfg[para] or '' }}</textarea></div>
+  <div class="row g-2 mb-3">
+    <div class="col-md-6"><label class="form-label">CC</label>
+      <input name="{{ cc }}" class="form-control" value="{{ cfg[cc] or '' }}"></div>
+    <div class="col-md-6"><label class="form-label">CCO (copia oculta)</label>
+      <input name="{{ cco }}" class="form-control" value="{{ cfg[cco] or '' }}"></div>
+  </div>
+{% endmacro %}
+
+{% macro switch(nombre, etiqueta) %}
+  <div class="form-check form-switch mb-3">
+    <input class="form-check-input" type="checkbox" name="{{ nombre }}" value="1" id="sw-{{ nombre }}" {{ 'checked' if cfg[nombre] }}>
+    <label class="form-check-label fw-semibold" for="sw-{{ nombre }}">{{ etiqueta }}</label></div>
+{% endmacro %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">Notificaciones</h4>
+    <p class="text-muted small mb-0">Correos que envía el servicio. Se envían con una cuenta <b>Outlook</b> de
+      <a href="{{ url_for('correos.index') }}">Correos</a> con sesión iniciada. Varios correos se separan con coma.</p>
+  </div>
+</div>
+{% if not outlook %}
+<div class="alert alert-warning small">No hay cuentas Outlook: crea una en <a href="{{ url_for('correos.index') }}">Correos</a> e inicia sesión para poder enviar.</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('notificaciones.guardar') }}">
+<div class="row g-3">
+  <div class="col-xl-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-body fw-semibold">Venta no permitida</div>
+      <div class="card-body">
+        <p class="small text-muted">Cuando el CRM consulta una cédula y la regla dice que <b>no</b> se puede crear la venta. Trae la cédula,
+          el motivo, desde cuándo se podrá y los escalamientos recientes con su observación. Las pruebas desde esta web no avisan.</p>
+        {{ switch('notif_activa', 'Aviso activo') }}
+        {{ destinatarios('notif_sesion_correo_id', 'notif_para', 'notif_cc', 'notif_cco') }}
+        <label class="form-label">No repetir el aviso de la misma cédula antes de (min)</label>
+        <input type="number" name="notif_repetir_min" class="form-control" min="0" max="10080" value="{{ cfg.notif_repetir_min }}">
+        <div class="form-text">Por si el CRM consulta varias veces seguidas la misma cédula. 0 = avisar siempre.</div>
+      </div>
+      <div class="card-footer bg-body">
+        <button type="button" class="btn btn-sm btn-outline-primary btn-accion" data-url="{{ url_for('notificaciones.probar_aviso') }}">Enviar aviso de prueba</button>
+        <span class="small ms-2 msg"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-body fw-semibold">Problemas con agendamiento</div>
+      <div class="card-body">
+        <p class="small text-muted">Cuando la <b>clave de un usuario venció o es incorrecta</b> (ese usuario se deja de usar hasta que la
+          actualicen en <a href="{{ url_for('usuarios.index') }}">Usuarios</a>), cuando un usuario no puede iniciar sesión,
+          cuando <b>agendamiento no responde</b> o la API se queda sin sesiones, y cuando se recupera.</p>
+        {{ switch('alertas_activas', 'Alertas activas') }}
+        {{ destinatarios('alerta_sesion_correo_id', 'alerta_destinatarios', 'alerta_cc', 'alerta_cco') }}
+        <div class="row g-2 align-items-end">
+          <div class="col-6"><label class="form-label">No repetir la misma alerta antes de (min)</label>
+            <input type="number" name="alerta_repetir_min" class="form-control" min="5" max="1440" value="{{ cfg.alerta_repetir_min }}"></div>
+          <div class="col-6"><div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="alerta_recuperacion" value="1" id="recup" {{ 'checked' if cfg.alerta_recuperacion }}>
+            <label class="form-check-label" for="recup">Avisar cuando se recupera</label></div></div>
+        </div>
+      </div>
+      <div class="card-footer bg-body">
+        <button type="button" class="btn btn-sm btn-outline-primary btn-accion" data-url="{{ url_for('notificaciones.probar_alerta') }}">Enviar alerta de prueba</button>
+        <span class="small ms-2 msg"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-body fw-semibold">Reporte programado</div>
+      <div class="card-body">
+        <p class="small text-muted">Resumen de las consultas (cuántas, cuántas pueden, cuáles no y por qué, errores) con el
+          detalle en un <b>CSV adjunto</b>.
+          {% if cfg.rep_ultimo_envio %}Último envío programado: {{ cfg.rep_ultimo_envio.strftime('%d/%m/%Y %H:%M') }}.{% endif %}</p>
+        {{ switch('rep_activo', 'Reporte activo') }}
+        {{ destinatarios('rep_sesion_correo_id', 'rep_para', 'rep_cc', 'rep_cco') }}
+        <label class="form-label">Días</label>
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          {% for d in DIAS %}
+          <input type="checkbox" class="btn-check" name="rep_dias" value="{{ loop.index0 }}" id="dia{{ loop.index0 }}" {{ 'checked' if loop.index0 in cfg.rep_dias_lista }}>
+          <label class="btn btn-sm btn-outline-primary" for="dia{{ loop.index0 }}">{{ d[:3] }}</label>
+          {% endfor %}
+        </div>
+        <div class="row g-2">
+          <div class="col-5"><label class="form-label">Hora</label>
+            <input type="time" name="rep_hora" class="form-control" value="{{ cfg.rep_hora }}" required></div>
+          <div class="col-7"><label class="form-label">Periodo</label>
+            <select name="rep_periodo" class="form-select">
+              {% for k, v in PERIODOS.items() %}<option value="{{ k }}" {{ 'selected' if cfg.rep_periodo == k }}>{{ v }}</option>{% endfor %}
+            </select></div>
+        </div>
+      </div>
+      <div class="card-footer bg-body">
+        <button type="button" class="btn btn-sm btn-outline-primary btn-accion" data-url="{{ url_for('notificaciones.enviar_reporte') }}">Enviar reporte ahora</button>
+        <span class="small ms-2 msg"></span>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="mt-3"><button class="btn btn-primary">Guardar notificaciones</button>
+  <span class="small text-muted ms-2">Los botones de prueba usan lo guardado: guarda antes de probar.</span></div>
+</form>
+
+<div class="row g-3 mt-2">
+  <div class="col-xl-7">
+    <div class="card shadow-sm">
+      <div class="card-header bg-body fw-semibold">Avisos y reportes enviados</div>
+      <div class="contenedor-tabla">
+        <table class="table table-sm tabla-datos mb-0">
+          <thead><tr><th>Fecha</th><th>Tipo</th><th>Asunto</th><th>Para</th><th>Envío</th></tr></thead>
+          <tbody>
+          {% for e in envios %}
+          <tr><td class="text-nowrap">{{ e.fecha.strftime('%d/%m %H:%M:%S') }}</td>
+            <td>{{ {'venta_bloqueada': 'Venta no permitida', 'reporte': 'Reporte', 'prueba': 'Prueba'}.get(e.tipo, e.tipo) }}</td>
+            <td class="small">{{ e.asunto|replace('[Agendamiento API] ', '') }}</td><td class="small">{{ e.para }}</td>
+            <td>{% if e.enviada %}<span class="estado estado-success">Enviado</span>
+                {% elif e.error_envio %}<span class="estado estado-danger">Falló</span><span class="sub text-danger">{{ e.error_envio }}</span>
+                {% else %}<span class="estado estado-secondary">Enviando</span>{% endif %}</td></tr>
+          {% else %}
+          <tr><td colspan="5" class="text-center text-muted py-3">Nada enviado aún.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-5">
+    <div class="card shadow-sm">
+      <div class="card-header bg-body fw-semibold">Alertas de agendamiento</div>
+      <div class="contenedor-tabla">
+        <table class="table table-sm tabla-datos mb-0">
+          <thead><tr><th>Fecha</th><th>Alerta</th><th>Envío</th></tr></thead>
+          <tbody>
+          {% for a in alertas %}
+          <tr><td class="text-nowrap">{{ a.fecha.strftime('%d/%m %H:%M') }}</td>
+            <td class="small"><b>{{ a.asunto|replace('[Agendamiento API] ', '') }}</b><div class="text-muted">{{ a.mensaje }}</div></td>
+            <td>{% if a.enviada %}<span class="estado estado-success">Enviada</span>
+                {% elif a.error_envio %}<span class="estado estado-danger">Falló</span><span class="sub text-danger">{{ a.error_envio }}</span>
+                {% elif not cfg.alertas_activas and a.tipo != 'prueba' %}<span class="estado estado-secondary">—</span>
+                {% else %}<span class="estado estado-secondary">Enviando</span>{% endif %}</td></tr>
+          {% else %}
+          <tr><td colspan="3" class="text-center text-muted py-3">Sin alertas.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll('.btn-accion').forEach(btn => btn.addEventListener('click', async () => {
+    const msg = btn.parentElement.querySelector('.msg');
+    btn.disabled = true;
+    msg.innerHTML = spinner('Enviando...');
+    const d = await api(btn.dataset.url, {method: 'POST'});
+    msg.innerHTML = d.ok ? `<span class="text-success">${esc(d.mensaje)}</span>` : `<span class="text-danger">${esc(d.error)}</span>`;
+    btn.disabled = false;
+    if (d.ok) setTimeout(() => location.reload(), 6000);
+  }));
+</script>
+{% endblock %}

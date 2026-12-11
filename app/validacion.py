@@ -12,7 +12,7 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import ajustes, db, servicios
+from . import ajustes, autorizadas, db, notificaciones, servicios
 from . import escalamientos as esc
 from .regla import es_reciente, evaluar
 from .sesion import AgendaCaida, Ocupado, SinSesion, es_falla_red
@@ -145,6 +145,7 @@ def validar(cedula_cruda, detalle=False, origen="api", api_key_id=None, ip=None)
     for f in filas:
         f.pop("_detalle", None)
     resultado = evaluar(filas, hoy, dias_min, ajustes.lista(cfg.get("palabras_clave")))
+    resultado = autorizadas.aplicar(cedula, resultado)   # excepción manual a la regla
     filas.sort(key=lambda f: (f["dias"] is None, f["dias"] if f["dias"] is not None else 0))
     cuerpo = {
         "cedula": cedula,
@@ -163,4 +164,14 @@ def validar(cedula_cruda, detalle=False, origen="api", api_key_id=None, ip=None)
              cuerpo["puede_crear_venta"], len(filas), cuerpo["duracion_ms"], sesion.usuario, origen)
     cache.put(clave, cuerpo)
     _registrar(cedula, 200, cuerpo, detalle=detalle, origen=origen, api_key_id=api_key_id, ip=ip)
+    if origen == "api" and not cuerpo["puede_crear_venta"]:   # las pruebas desde la web no avisan
+        notificaciones.venta_bloqueada(cuerpo, _origen_txt(api_key_id, ip))
     return 200, cuerpo
+
+
+def _origen_txt(api_key_id, ip) -> str:
+    try:
+        k = db.one("SELECT nombre FROM cga_api_keys WHERE id=%s", (api_key_id,)) if api_key_id else None
+    except Exception:  # noqa: BLE001
+        k = None
+    return f"API{' · ' + k['nombre'] if k else ''}{' · ' + ip if ip else ''}"

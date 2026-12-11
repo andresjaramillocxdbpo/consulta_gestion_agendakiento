@@ -65,42 +65,6 @@
 
   <div class="col-lg-6">
     <div class="card shadow-sm h-100">
-      <div class="card-header bg-body fw-semibold">Alertas por correo</div>
-      <div class="card-body">
-        <p class="small text-muted">Avisa cuando un usuario de agendamiento no puede iniciar sesión, cuando la API se queda sin sesiones
-          o agendamiento deja de responder, y cuando se recupera. Se envía con una cuenta <b>Outlook</b> de <a href="{{ url_for('correos.index') }}">Correos</a>.</p>
-        <div class="form-check form-switch mb-3">
-          <input class="form-check-input" type="checkbox" name="alertas_activas" value="1" id="alertas" {{ 'checked' if cfg.alertas_activas }}>
-          <label class="form-check-label" for="alertas">Alertas activas</label></div>
-        <div class="mb-3"><label class="form-label">Cuenta que envía</label>
-          <select name="alerta_sesion_correo_id" class="form-select">
-            <option value="">— Elegir —</option>
-            {% for s in outlook %}
-            <option value="{{ s.id }}" {{ 'selected' if s.id == cfg.alerta_sesion_correo_id }}>{{ s.nombre }} · {{ s.correo or 'sin sesión' }} ({{ s.status }})</option>
-            {% endfor %}
-          </select>
-          {% if not outlook %}<div class="form-text text-danger">No hay cuentas Outlook: crea una en <a href="{{ url_for('correos.index') }}">Correos</a> e inicia sesión.</div>{% endif %}</div>
-        <div class="mb-3"><label class="form-label">Para</label>
-          <textarea name="alerta_destinatarios" class="form-control" rows="2" placeholder="correo1@..., correo2@...">{{ cfg.alerta_destinatarios or '' }}</textarea></div>
-        <div class="mb-3"><label class="form-label">CC</label>
-          <input name="alerta_cc" class="form-control" value="{{ cfg.alerta_cc or '' }}"></div>
-        <div class="row g-2 align-items-end">
-          <div class="col-6"><label class="form-label">No repetir la misma alerta antes de (min)</label>
-            <input type="number" name="alerta_repetir_min" class="form-control" min="5" max="1440" value="{{ cfg.alerta_repetir_min }}"></div>
-          <div class="col-6"><div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" name="alerta_recuperacion" value="1" id="recup" {{ 'checked' if cfg.alerta_recuperacion }}>
-            <label class="form-check-label" for="recup">Avisar cuando se recupera</label></div></div>
-        </div>
-      </div>
-      <div class="card-footer bg-body">
-        <button type="button" class="btn btn-sm btn-outline-primary" id="btn-probar-alerta">Enviar correo de prueba</button>
-        <span class="small ms-2" id="msg-alerta"></span>
-      </div>
-    </div>
-  </div>
-
-  <div class="col-lg-6">
-    <div class="card shadow-sm h-100">
       <div class="card-header bg-body fw-semibold">Conexión</div>
       <div class="card-body">
         <div class="mb-3"><label class="form-label">URL pública de la API</label>
@@ -113,35 +77,5 @@
 <div class="mt-3"><button class="btn btn-primary">Guardar configuración</button></div>
 </form>
 
-<div class="card shadow-sm mt-4">
-  <div class="card-header bg-body fw-semibold">Alertas enviadas</div>
-  <div class="table-responsive">
-    <table class="table table-sm tabla-datos mb-0">
-      <thead><tr><th>Fecha</th><th>Tipo</th><th>Asunto</th><th>Mensaje</th><th>Envío</th></tr></thead>
-      <tbody>
-      {% for a in alertas %}
-      <tr><td class="text-nowrap">{{ a.fecha.strftime('%d/%m %H:%M:%S') }}</td><td>{{ a.tipo }}</td><td>{{ a.asunto }}</td>
-        <td class="motivo">{{ a.mensaje }}</td>
-        <td>{% if a.enviada %}<span class="estado estado-success">Enviada</span>
-            {% elif a.error_envio %}<span class="estado estado-danger" title="{{ a.error_envio }}">Falló</span><span class="sub text-danger">{{ a.error_envio }}</span>
-            {% else %}<span class="estado estado-secondary">Enviando</span>{% endif %}</td></tr>
-      {% else %}
-      <tr><td colspan="5" class="text-center text-muted py-3">Sin alertas.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script>
-  document.getElementById('btn-probar-alerta').addEventListener('click', async () => {
-    const msg = document.getElementById('msg-alerta');
-    msg.innerHTML = spinner('Enviando...');
-    const d = await api('{{ url_for("configuracion.probar_alerta") }}', {method: 'POST'});
-    msg.innerHTML = d.ok ? `<span class="text-success">${esc(d.mensaje)}</span>` : `<span class="text-danger">${esc(d.error)}</span>`;
-    if (d.ok) setTimeout(() => location.reload(), 6000);
-  });
-</script>
+<p class="small text-muted mt-3">Los correos (venta no permitida, alertas de agendamiento y reporte) se configuran en <a href="{{ url_for('notificaciones.index') }}">Notificaciones</a>.</p>
 {% endblock %}

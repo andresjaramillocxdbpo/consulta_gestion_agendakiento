@@ -16,6 +16,7 @@ _lock = threading.Lock()
 
 TITULOS = {
     "login_fallido": "Login fallido en agendamiento",
+    "clave_invalida": "Clave vencida o incorrecta en agendamiento",
     "sin_sesiones": "API sin sesiones de agendamiento",
     "agendamiento_caido": "Agendamiento no responde",
     "recuperado": "Agendamiento recuperado",
@@ -37,7 +38,7 @@ def _cuerpo(titulo: str, mensaje: str, datos: dict | None) -> str:
 
 def _ultima(tipo: str, clave: str | None):
     return db.one("SELECT fecha, tipo FROM cga_alertas WHERE clave <=> %s AND tipo IN "
-                  "('login_fallido','sin_sesiones','agendamiento_caido','recuperado') ORDER BY id DESC LIMIT 1", (clave,))
+                  "('login_fallido','clave_invalida','sin_sesiones','agendamiento_caido','recuperado') ORDER BY id DESC LIMIT 1", (clave,))
 
 
 def avisar(tipo: str, mensaje: str, clave: str | None = None, datos: dict | None = None,
@@ -73,7 +74,7 @@ def _enviar(aid: int, asunto: str, cuerpo: str, cfg: dict):
     from .correo import enviar_outlook
     try:
         enviar_outlook(servicios.store, servicios.msal_cfg, cfg.get("alerta_sesion_correo_id"), asunto, cuerpo,
-                       cfg.get("alerta_destinatarios"), cfg.get("alerta_cc"))
+                       cfg.get("alerta_destinatarios"), cfg.get("alerta_cc"), cfg.get("alerta_cco"))
         db.execute("UPDATE cga_alertas SET enviada=1 WHERE id=%s", (aid,))
         log.info("Alerta %s enviada: %s", aid, asunto)
     except Exception as e:

@@ -11,7 +11,9 @@ Incluye una interfaz web para administrarlo.
 | **Panel** | Estado de cada usuario de agendamiento (sesión activa, último login, error), consultas de hoy, últimas consultas y alertas. Botón *Reconectar ahora*. | todos |
 | **Consultas** | Registro de cada cédula consultada y lo respondido. Filtros y CSV. | todos |
 | **Conexión** | URL, autenticación, campos, códigos HTTP y ejemplos (cURL, PHP, JS, Python) para el CRM. Probador de cédulas. | todos (probar: admin) |
-| **Configuración** | Keepalive, regla (días a revisar, palabras clave en OBSERVACION), caché, retención, alertas, URL pública. | admin |
+| **Configuración** | Keepalive, reparto, regla (días a revisar, palabras clave en OBSERVACION), caché, retención, URL pública. | admin |
+| **Notificaciones** | Correos con Para/CC/CCO y cuenta Outlook propia: venta no permitida, problemas de agendamiento y reporte programado. | admin |
+| **Cédulas autorizadas** | Excepciones a la regla: cédulas que sí pueden crear la venta (motivo, vencimiento opcional, usos). | admin |
 | **API keys** | Crear (se ve una sola vez), activar/desactivar, IPs permitidas, vencimiento, usos. | admin |
 | **Usuarios** | Cuentas de moduloagenda (clave cifrada), correo del PIN, *Probar login*. | admin |
 | **Correos** | De dónde se lee el PIN (IMAP o Outlook) y la cuenta Outlook que envía las alertas. | admin |
@@ -21,7 +23,7 @@ Login web con los usuarios de `app_usuarios` (los mismos de aut_agendamiento): `
 ## Tablas (prefijo `cga_`, se crean solas al arrancar; también en `db/schema.sql`)
 
 `cga_usuarios`, `cga_sesiones_correo`, `cga_config` (fila única), `cga_api_keys` (solo el sha256),
-`cga_consultas` (log), `cga_alertas`, `cga_auditoria`, y `app_usuarios` (login web). En `aut_agendam`,
+`cga_consultas` (log), `cga_alertas`, `cga_envios`, `cga_auditoria`, `cga_cedulas_autorizadas`, y `app_usuarios` (login web). En `aut_agendam`,
 `app_usuarios` es la compartida con aut_agendamiento; en una base propia se crea vacía.
 
 ## Regla
@@ -33,6 +35,9 @@ Login web con los usuarios de `app_usuarios` (los mismos de aut_agendamiento): `
    importar mayúsculas), ese escalamiento no bloquea. Si no la contiene, o no se pudo leer, **no se puede
    crear la venta**.
 4. Sin escalamientos recientes, o todos con palabra clave → sí se puede.
+5. **Cédulas autorizadas**: si la regla dice que no pero la cédula está en la lista (activa y sin vencer), sí
+   se puede; la respuesta trae `autorizada_manualmente: true`, `autorizacion` y `motivo_regla`. Solo aplica si
+   agendamiento se pudo consultar.
 
 moduloagenda busca por coincidencia parcial (`999` trae `1999`): se deja solo la cédula exacta.
 
@@ -53,10 +58,20 @@ moduloagenda busca por coincidencia parcial (`999` trae `1999`): se deja solo la
 - Tras un login fallido el usuario espera 1, 5, 15 y 30 min antes de reintentar (para no bloquearlo).
 - No usar a la misma hora un usuario que use otra app: se cierran la sesión mutuamente.
 
-## Alertas (Outlook / Graph)
+## Notificaciones (Outlook / Graph)
 
-Login fallido de un usuario, agendamiento caído, API sin sesiones (el CRM recibió 503) y recuperación. La misma alerta no se
-repite antes de *alerta_repetir_min*. Requiere una cuenta Outlook en **Correos** con sesión iniciada.
+Cada una con su cuenta Outlook de **Correos** (con sesión iniciada), Para, CC y CCO, y un botón de prueba.
+
+- **Venta no permitida**: cuando el CRM (origen API) consulta una cédula que no puede crear la venta. Trae
+  cédula, nombre, motivo, fecha de habilitación y escalamientos recientes con su OBSERVACION. Una vez por
+  cédula cada *notif_repetir_min*.
+- **Problemas con agendamiento**: clave vencida o incorrecta (el usuario deja de usarse y no se reintenta
+  hasta actualizar la clave en Usuarios, para no bloquear la cuenta), login fallido, agendamiento no responde,
+  API sin sesiones, y recuperación. La misma alerta no se repite antes de *alerta_repetir_min*.
+- **Reporte programado**: días y hora; periodo *hoy* (hasta la hora del envío) o *ayer*. Resumen + CSV
+  adjunto. Si el servicio estaba apagado a esa hora, se envía al arrancar ese mismo día.
+
+Historial en `cga_envios` (avisos y reportes) y `cga_alertas`.
 
 ## API
 

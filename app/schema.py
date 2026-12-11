@@ -136,6 +136,59 @@ TABLAS = [
       KEY ix_fecha (fecha)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
+    """
+    CREATE TABLE IF NOT EXISTS cga_cedulas_autorizadas (
+      id              INT AUTO_INCREMENT PRIMARY KEY,
+      cedula          VARCHAR(20)  NOT NULL UNIQUE COMMENT 'normalizada: sin puntos ni ceros a la izquierda',
+      motivo          VARCHAR(500) NOT NULL COMMENT 'por qué se autoriza (ej. falta CXD por error de quien subió el escalamiento)',
+      activo          TINYINT      NOT NULL DEFAULT 1,
+      expira          DATE         NULL COMMENT 'vacío = no vence',
+      autorizado_por  VARCHAR(60)  NULL,
+      created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      usos            INT          NOT NULL DEFAULT 0,
+      ultimo_uso      DATETIME     NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cga_envios (
+      id           BIGINT AUTO_INCREMENT PRIMARY KEY,
+      fecha        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      tipo         VARCHAR(30)  NOT NULL COMMENT 'venta_bloqueada | reporte | prueba',
+      clave        VARCHAR(80)  NULL COMMENT 'cédula (venta_bloqueada) o periodo (reporte)',
+      asunto       VARCHAR(250) NOT NULL,
+      para         VARCHAR(1000) NULL,
+      enviada      TINYINT      NOT NULL DEFAULT 0,
+      error_envio  VARCHAR(500) NULL,
+      KEY ix_fecha (fecha),
+      KEY ix_tipo_clave (tipo, clave)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
+]
+
+
+# Columnas agregadas después de crear cga_config (nombre, definición). Se agregan si faltan.
+COLUMNAS_CONFIG = [
+    ("max_consultas_simultaneas", "INT NOT NULL DEFAULT 10 COMMENT 'máximo total de consultas a la vez (hilos)'"),
+    ("espera_cola_s", "INT NOT NULL DEFAULT 60 COMMENT 'cuánto espera una consulta si todo está ocupado'"),
+    ("palabras_clave", "VARCHAR(250) NULL DEFAULT 'CXD' COMMENT 'si la OBSERVACION de un escalamiento reciente dice alguna, no bloquea'"),
+    ("alerta_cco", "VARCHAR(1000) NULL COMMENT 'copia oculta de las alertas'"),
+    # aviso de venta bloqueada
+    ("notif_activa", "TINYINT NOT NULL DEFAULT 0"),
+    ("notif_sesion_correo_id", "INT NULL COMMENT 'cuenta Outlook que envía el aviso'"),
+    ("notif_para", "VARCHAR(1000) NULL"),
+    ("notif_cc", "VARCHAR(1000) NULL"),
+    ("notif_cco", "VARCHAR(1000) NULL"),
+    ("notif_repetir_min", "INT NOT NULL DEFAULT 60 COMMENT 'no repetir el aviso de la misma cédula antes de N min'"),
+    # reporte programado
+    ("rep_activo", "TINYINT NOT NULL DEFAULT 0"),
+    ("rep_sesion_correo_id", "INT NULL COMMENT 'cuenta Outlook que envía el reporte'"),
+    ("rep_para", "VARCHAR(1000) NULL"),
+    ("rep_cc", "VARCHAR(1000) NULL"),
+    ("rep_cco", "VARCHAR(1000) NULL"),
+    ("rep_hora", "VARCHAR(5) NOT NULL DEFAULT '18:00' COMMENT 'HH:MM'"),
+    ("rep_dias", "VARCHAR(20) NOT NULL DEFAULT '0,1,2,3,4,5' COMMENT '0=lunes ... 6=domingo'"),
+    ("rep_periodo", "VARCHAR(10) NOT NULL DEFAULT 'hoy' COMMENT 'hoy | ayer'"),
+    ("rep_ultimo_envio", "DATETIME NULL"),
 ]
 
 
@@ -143,12 +196,7 @@ def crear_tablas():
     for sql in TABLAS:
         db.execute(sql)
     db.execute("INSERT IGNORE INTO cga_config (id) VALUES (1)")
-    # ya no hay horario: el servicio trabaja siempre
-    if not db.one("SHOW COLUMNS FROM cga_config LIKE 'palabras_clave'"):
-        db.execute("ALTER TABLE cga_config ADD COLUMN palabras_clave VARCHAR(250) NULL DEFAULT 'CXD' "
-                   "COMMENT 'si la OBSERVACION de un escalamiento reciente dice alguna, no bloquea' AFTER dias_minimos")
-    for col, defn in (("max_consultas_simultaneas", "INT NOT NULL DEFAULT 10 AFTER consultas_por_usuario"),
-                      ("espera_cola_s", "INT NOT NULL DEFAULT 60 AFTER max_consultas_simultaneas")):
+    for col, defn in COLUMNAS_CONFIG:
         if not db.one("SHOW COLUMNS FROM cga_config LIKE %s", (col,)):
             db.execute(f"ALTER TABLE cga_config ADD COLUMN {col} {defn}")
     # reemplazadas por palabras_clave

@@ -35,7 +35,8 @@
         <div class="fw-semibold mb-1">Regla vigente</div>
         <p class="mb-0">No se puede crear la venta si la cédula tiene un escalamiento de cartera de
           <b>{{ cfg.dias_minimos }} días o menos</b> (según FECHA) cuya OBSERVACION no diga
-          {% if cfg.palabras_clave %}<b>{{ cfg.palabras_clave }}</b>{% else %}ninguna palabra clave (no hay configuradas: todo escalamiento reciente bloquea){% endif %}.</p>
+          {% if cfg.palabras_clave %}<b>{{ cfg.palabras_clave }}</b>{% else %}ninguna palabra clave (no hay configuradas: todo escalamiento reciente bloquea){% endif %},
+          salvo que la cédula esté en <i>Cédulas autorizadas</i>.</p>
       </div>
     </div>
 
@@ -57,6 +58,8 @@
           <thead><tr><th>Campo</th><th>Descripción</th></tr></thead>
           <tbody>
             <tr><td><code>puede_crear_venta</code></td><td><code>true</code> / <code>false</code>. Siempre <code>false</code> si no se pudo consultar.</td></tr>
+            <tr><td><code>autorizada_manualmente</code></td><td><code>true</code> si la regla decía que no pero la cédula está en
+              <i>Cédulas autorizadas</i>; viene con <code>autorizacion</code> (motivo, quién, cuándo) y <code>motivo_regla</code> (lo que dijo la regla).</td></tr>
             <tr><td><code>validado</code></td><td><code>true</code> si se consultó agendamiento; <code>false</code> si el resultado es por error (agendamiento caído, sin sesión...)</td></tr>
             <tr><td><code>motivo</code></td><td>Texto para mostrar al asesor</td></tr>
             <tr><td><code>fecha_habilitacion</code></td><td>Desde qué fecha se podrá crear (si hoy no se puede)</td></tr>
@@ -157,7 +160,8 @@ print(puede, datos.get("motivo"))</pre></div>
       json: {cedula: formP.elements.cedula.value, detalle: formP.elements.detalle.checked}});
     const r = d.respuesta || d;
     const clase = r.puede_crear_venta === true ? 'success' : (r.validado === false ? 'warning' : 'danger');
-    const titulo = r.puede_crear_venta === true ? 'Puede crear la venta'
+    const titulo = r.autorizada_manualmente ? 'Puede crear la venta (autorizada manualmente)'
+      : r.puede_crear_venta === true ? 'Puede crear la venta'
       : (r.validado === false ? `No puede crear la venta: no se pudo validar (${d.status || 'error'})` : 'No puede crear la venta');
     resumen.innerHTML = `<div class="alert alert-${clase} py-2"><b>${titulo}</b><br><span class="small">${esc(r.motivo || r.error || '')}</span>
       ${r.duracion_ms !== undefined ? `<span class="small text-muted d-block">${(r.duracion_ms / 1000).toFixed(1)} s${r.desde_cache ? ' (caché)' : ''}</span>` : ''}</div>`;

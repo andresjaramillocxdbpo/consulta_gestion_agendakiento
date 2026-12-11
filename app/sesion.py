@@ -32,6 +32,12 @@ ESPERA_TRAS_FALLO = [60, 300, 900, 1800]
 ESPERA_AGENDA_CAIDA = 30  # s entre intentos de login mientras agendamiento no responde
 
 
+def es_clave_invalida(e: BaseException) -> bool:
+    """moduloagenda rechazó usuario/clave (lo normal cuando la clave venció)."""
+    t = str(e).lower()
+    return any(x in t for x in ("credenciales incorrectas", "contraseña no son", "vencid", "caducad", "expirad"))
+
+
 class SinSesion(Exception):
     """Ningún usuario tiene sesión disponible."""
 
@@ -85,7 +91,7 @@ class SesionUsuario:
         self.ag: Agendamiento | None = None
         self.lock = threading.Lock()
         self.en_curso = 0
-        self.estado = "sin_sesion"   # sin_sesion | activa | error | agenda_caida
+        self.estado = "sin_sesion"   # sin_sesion | activa | error | clave_invalida | agenda_caida
         self.ultimo_error = fila.get("ultimo_error")
         self.ultimo_login = fila.get("ultimo_login_ok")
         self.ultima_verificacion = None
@@ -150,6 +156,8 @@ class SesionUsuario:
             return None
 
     def _login(self) -> Agendamiento:
+        if self.no_antes_de == float("inf"):
+            raise SinSesion(f"{self.usuario}: clave rechazada; actualícela en Usuarios ({self.ultimo_error})")
         if time.time() < self.no_antes_de:
             espera = int(self.no_antes_de - time.time())
             raise SinSesion(f"{self.usuario} en espera {espera}s tras fallo: {self.ultimo_error}")
@@ -168,15 +176,26 @@ class SesionUsuario:
                     self.pool.marcar_caida(e)
                     raise AgendaCaida(str(e)) from e
                 self.fallos += 1
-                espera = ESPERA_TRAS_FALLO[min(self.fallos, len(ESPERA_TRAS_FALLO)) - 1]
                 self.estado, self.ultimo_error = "error", str(e)
-                self.no_antes_de = time.time() + espera
-                log.error("[%s] login fallido (%s): %s", self.usuario, self.fallos, e)
                 db.execute("UPDATE cga_usuarios SET ultimo_error=%s, ultimo_error_at=NOW() WHERE id=%s",
                            (str(e)[:500], self.id))
-                alertas.avisar("login_fallido", f"El usuario {self.usuario} no pudo iniciar sesión en "
-                               f"moduloagenda. Se reintentará en {espera // 60} min.", clave=self.usuario,
-                               datos={"Usuario": self.usuario, "Error": e, "Intentos seguidos": self.fallos})
+                if es_clave_invalida(e):
+                    # reintentar con la misma clave solo arriesga bloquear la cuenta:
+                    # se espera a que la actualicen en Usuarios (o a "Reconectar ahora")
+                    self.estado = "clave_invalida"
+                    self.no_antes_de = float("inf")
+                    log.error("[%s] clave rechazada (¿vencida?): %s", self.usuario, e)
+                    alertas.avisar("clave_invalida", f"moduloagenda rechazó la clave del usuario {self.usuario}; "
+                                   "lo más probable es que haya vencido. Cámbiela en moduloagenda y actualícela en "
+                                   "la pantalla Usuarios. Mientras tanto este usuario no se usa ni se reintenta.",
+                                   clave=self.usuario, datos={"Usuario": self.usuario, "Error": e})
+                else:
+                    espera = ESPERA_TRAS_FALLO[min(self.fallos, len(ESPERA_TRAS_FALLO)) - 1]
+                    self.no_antes_de = time.time() + espera
+                    log.error("[%s] login fallido (%s): %s", self.usuario, self.fallos, e)
+                    alertas.avisar("login_fallido", f"El usuario {self.usuario} no pudo iniciar sesión en "
+                                   f"moduloagenda. Se reintentará en {espera // 60} min.", clave=self.usuario,
+                                   datos={"Usuario": self.usuario, "Error": e, "Intentos seguidos": self.fallos})
                 raise SinSesion(str(e)) from e
         self._guardar_cookies(ag)
         recuperado = self.fallos > 0
@@ -263,7 +282,8 @@ class SesionUsuario:
         return resultado
 
     def info(self) -> dict:
-        espera = max(0, int(self.no_antes_de - time.time()))
+        espera = (0 if self.no_antes_de == float("inf")
+                  else max(0, int(self.no_antes_de - time.time())))
         return {
             "id": self.id,
             "usuario": self.usuario,
@@ -397,6 +417,7 @@ class Pool:
         dias = int(cfg.get("retencion_dias") or 90)
         n = db.execute("DELETE FROM cga_consultas WHERE fecha < NOW() - INTERVAL %s DAY", (dias,))
         db.execute("DELETE FROM cga_alertas WHERE fecha < NOW() - INTERVAL %s DAY", (dias,))
+        db.execute("DELETE FROM cga_envios WHERE fecha < NOW() - INTERVAL %s DAY", (dias,))
         log.info("Limpieza: registros de más de %s días eliminados (%s consultas)", dias, n)
 
     # ── reparto de consultas ─────────────────────────────────────────────────

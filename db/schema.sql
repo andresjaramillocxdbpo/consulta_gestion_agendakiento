@@ -89,8 +89,26 @@ CREATE TABLE IF NOT EXISTS cga_config (
   alerta_sesion_correo_id    INT           NULL COMMENT 'cuenta Outlook que envía',
   alerta_destinatarios       VARCHAR(1000) NULL,
   alerta_cc                  VARCHAR(1000) NULL,
+  alerta_cco                 VARCHAR(1000) NULL COMMENT 'copia oculta de las alertas',
   alerta_repetir_min         INT           NOT NULL DEFAULT 60 COMMENT 'no repetir la misma alerta antes de N min',
   alerta_recuperacion        TINYINT       NOT NULL DEFAULT 1 COMMENT 'avisar cuando vuelve a funcionar',
+  -- aviso de venta no permitida
+  notif_activa               TINYINT       NOT NULL DEFAULT 0,
+  notif_sesion_correo_id     INT           NULL COMMENT 'cuenta Outlook que envía el aviso',
+  notif_para                 VARCHAR(1000) NULL,
+  notif_cc                   VARCHAR(1000) NULL,
+  notif_cco                  VARCHAR(1000) NULL,
+  notif_repetir_min          INT           NOT NULL DEFAULT 60 COMMENT 'no repetir el aviso de la misma cédula antes de N min',
+  -- reporte programado
+  rep_activo                 TINYINT       NOT NULL DEFAULT 0,
+  rep_sesion_correo_id       INT           NULL COMMENT 'cuenta Outlook que envía el reporte',
+  rep_para                   VARCHAR(1000) NULL,
+  rep_cc                     VARCHAR(1000) NULL,
+  rep_cco                    VARCHAR(1000) NULL,
+  rep_hora                   VARCHAR(5)    NOT NULL DEFAULT '18:00' COMMENT 'HH:MM',
+  rep_dias                   VARCHAR(20)   NOT NULL DEFAULT '0,1,2,3,4,5' COMMENT '0=lunes ... 6=domingo',
+  rep_periodo                VARCHAR(10)   NOT NULL DEFAULT 'hoy' COMMENT 'hoy | ayer',
+  rep_ultimo_envio           DATETIME      NULL,
   updated_at                 DATETIME      NULL ON UPDATE CURRENT_TIMESTAMP,
   updated_by                 VARCHAR(60)   NULL,
   PRIMARY KEY (id)
@@ -143,7 +161,7 @@ CREATE TABLE IF NOT EXISTS cga_consultas (
 CREATE TABLE IF NOT EXISTS cga_alertas (
   id           BIGINT       NOT NULL AUTO_INCREMENT,
   fecha        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  tipo         VARCHAR(30)  NOT NULL COMMENT 'login_fallido, agendamiento_caido, sin_sesiones, recuperado, prueba',
+  tipo         VARCHAR(30)  NOT NULL COMMENT 'login_fallido, clave_invalida, agendamiento_caido, sin_sesiones, recuperado, prueba',
   clave        VARCHAR(80)  NULL COMMENT 'para no repetir (ej. usuario)',
   asunto       VARCHAR(250) NOT NULL,
   mensaje      TEXT         NULL,
@@ -151,6 +169,37 @@ CREATE TABLE IF NOT EXISTS cga_alertas (
   error_envio  VARCHAR(500) NULL,
   PRIMARY KEY (id),
   KEY ix_fecha (fecha)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Cédulas autorizadas a mano: se puede crear la venta aunque la regla diga que no
+-- (p. ej. el escalamiento no dice CXD por error de quien lo subió).
+CREATE TABLE IF NOT EXISTS cga_cedulas_autorizadas (
+  id              INT          NOT NULL AUTO_INCREMENT,
+  cedula          VARCHAR(20)  NOT NULL COMMENT 'normalizada: sin puntos ni ceros a la izquierda',
+  motivo          VARCHAR(500) NOT NULL COMMENT 'por qué se autoriza',
+  activo          TINYINT      NOT NULL DEFAULT 1,
+  expira          DATE         NULL COMMENT 'vacío = no vence',
+  autorizado_por  VARCHAR(60)  NULL,
+  created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  usos            INT          NOT NULL DEFAULT 0,
+  ultimo_uso      DATETIME     NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY cedula (cedula)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Avisos de venta no permitida y reportes enviados (se borra pasado retencion_dias).
+CREATE TABLE IF NOT EXISTS cga_envios (
+  id           BIGINT        NOT NULL AUTO_INCREMENT,
+  fecha        DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  tipo         VARCHAR(30)   NOT NULL COMMENT 'venta_bloqueada | reporte | prueba',
+  clave        VARCHAR(80)   NULL COMMENT 'cédula (venta_bloqueada) o periodo (reporte)',
+  asunto       VARCHAR(250)  NOT NULL,
+  para         VARCHAR(1000) NULL,
+  enviada      TINYINT       NOT NULL DEFAULT 0,
+  error_envio  VARCHAR(500)  NULL,
+  PRIMARY KEY (id),
+  KEY ix_fecha (fecha),
+  KEY ix_tipo_clave (tipo, clave)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- Auditoría de acciones en la interfaz web.
